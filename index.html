@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Reporter</title>
 
 <style>
@@ -12,6 +13,8 @@
   --bitel-deep:#003E4F;
   --ui-bg:#f5f8fa;
   --text:#123;
+  --danger:#b91c1c;
+  --ok:#047857;
 }
 
 body{
@@ -22,7 +25,7 @@ body{
 }
 
 .page{
-  max-width:1000px;
+  max-width:1100px;
   margin:auto;
   padding:24px;
 }
@@ -62,7 +65,12 @@ body{
 
 .field{
   flex:1;
-  min-width:260px;
+  min-width:240px;
+}
+
+.field.small{
+  flex:0 0 160px;
+  min-width:160px;
 }
 
 label{
@@ -70,7 +78,9 @@ label{
   color:var(--bitel-deep);
 }
 
-select, input{
+select,
+input,
+textarea{
   width:100%;
   padding:13px;
   border-radius:14px;
@@ -78,6 +88,13 @@ select, input{
   margin-top:6px;
   font-size:15px;
   box-sizing:border-box;
+  font-family:Arial, sans-serif;
+}
+
+textarea{
+  min-height:130px;
+  resize:vertical;
+  line-height:1.4;
 }
 
 button{
@@ -95,6 +112,14 @@ button:hover{
   background:#007783;
 }
 
+button.secondary{
+  background:var(--bitel-deep);
+}
+
+button.secondary:hover{
+  background:#002b38;
+}
+
 .status{
   margin-top:14px;
   padding:12px;
@@ -102,6 +127,18 @@ button:hover{
   border-left:6px solid var(--bitel-cyan);
   border-radius:12px;
   font-weight:bold;
+}
+
+.status.error{
+  background:#fee2e2;
+  border-left-color:var(--danger);
+  color:#7f1d1d;
+}
+
+.status.ok{
+  background:#dcfce7;
+  border-left-color:var(--ok);
+  color:#064e3b;
 }
 
 .report{
@@ -115,11 +152,25 @@ button:hover{
   font-family:Arial, sans-serif;
   font-size:15px;
   border:1px solid #dde7ea;
+  min-height:120px;
 }
 
 .copy-btn{
   margin-top:12px;
   background:#003E4F;
+}
+
+.hint{
+  margin-top:8px;
+  font-size:13px;
+  color:#43515a;
+}
+
+.actions{
+  display:flex;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-top:12px;
 }
 </style>
 </head>
@@ -129,25 +180,75 @@ button:hover{
 
   <header class="hero">
     <h1>Reporter</h1>
-    <p>Consulta reportes desde n8n y muéstralos con formato listo para WhatsApp</p>
+    <p>Consulta webhooks o APIs y muestra la respuesta con formato listo para WhatsApp</p>
   </header>
 
   <section class="card">
     <div class="bar">
       <div class="field">
-        <label>Seleccionar proyecto</label>
+        <label>Seleccionar reporte</label>
         <select id="projectSelect"></select>
       </div>
 
-      <div class="field">
-        <label>Webhook seleccionado</label>
-        <input id="webhookUrl" readonly>
+      <div class="field small">
+        <label>Tipo</label>
+        <select id="requestType">
+          <option value="webhook">Webhook</option>
+          <option value="api">API</option>
+        </select>
       </div>
 
-      <button onclick="consultarReporte()">Consultar reporte</button>
+      <div class="field small">
+        <label>Método</label>
+        <select id="methodSelect">
+          <option value="POST">POST</option>
+          <option value="GET">GET</option>
+          <option value="PUT">PUT</option>
+          <option value="PATCH">PATCH</option>
+          <option value="DELETE">DELETE</option>
+        </select>
+      </div>
     </div>
 
-    <div id="status" class="status">Selecciona un proyecto y presiona consultar.</div>
+    <div class="bar" style="margin-top:14px;">
+      <div class="field">
+        <label>Link de Webhook o API</label>
+        <input id="endpointUrl" placeholder="https://tu-dominio.com/webhook/ruta-o-api">
+
+        <div class="hint">
+          Puedes pegar aquí cualquier URL de n8n Webhook o API propia.
+        </div>
+
+        <div class="actions">
+          <button onclick="consultarReporte()">Consultar reporte</button>
+          <button class="secondary" onclick="limpiarRespuesta()">Limpiar respuesta</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="bar" style="margin-top:14px;">
+      <div class="field">
+        <label>Token / API Key opcional</label>
+        <input id="authToken" placeholder="Opcional. Se enviará como Bearer Token si lo llenas.">
+      </div>
+
+      <div class="field small">
+        <label>Enviar JSON</label>
+        <select id="sendBodySelect">
+          <option value="auto">Auto</option>
+          <option value="yes">Sí</option>
+          <option value="no">No</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="margin-top:14px;">
+      <label>Body JSON opcional</label>
+      <textarea id="bodyJson" spellcheck="false"></textarea>
+      <div class="hint">Para GET normalmente no se envía body. Para POST/PUT/PATCH puedes enviar JSON.</div>
+    </div>
+
+    <div id="status" class="status">Por defecto está seleccionado PACKETLOSS TRA. Presiona consultar reporte.</div>
   </section>
 
   <section class="card">
@@ -161,21 +262,54 @@ button:hover{
 <script>
 const PROJECTS = [
   {
-    name: "Packet Loss TRA",
-    webhook: "https://n8n.38-250-161-19.nip.io/webhook/08f3c561-84c0-4496-aa0d-0ee6e2133576"
+    name: "PACKETLOSS TRA",
+    type: "webhook",
+    method: "POST",
+    endpoint: "https://n8n.38-250-161-19.nip.io/webhook/08f3c561-84c0-4496-aa0d-0ee6e2133576",
+    body: {
+      reporte: "PACKETLOSS TRA",
+      accion: "consultar_reporte"
+    }
   },
   {
     name: "MW Congestion",
-    webhook: "https://TU-N8N.com/webhook/mw-congestion"
+    type: "webhook",
+    method: "POST",
+    endpoint: "https://TU-N8N.com/webhook/mw-congestion",
+    body: {
+      reporte: "MW Congestion",
+      accion: "consultar_reporte"
+    }
   },
   {
     name: "Vikunja Pendientes",
-    webhook: "https://TU-N8N.com/webhook/vikunja-pendientes"
+    type: "webhook",
+    method: "POST",
+    endpoint: "https://TU-N8N.com/webhook/vikunja-pendientes",
+    body: {
+      reporte: "Vikunja Pendientes",
+      accion: "consultar_reporte"
+    }
+  },
+  {
+    name: "Personalizado",
+    type: "api",
+    method: "POST",
+    endpoint: "",
+    body: {
+      reporte: "PERSONALIZADO",
+      accion: "consultar_reporte"
+    }
   }
 ];
 
 const projectSelect = document.getElementById("projectSelect");
-const webhookUrl = document.getElementById("webhookUrl");
+const requestType = document.getElementById("requestType");
+const methodSelect = document.getElementById("methodSelect");
+const endpointUrl = document.getElementById("endpointUrl");
+const authToken = document.getElementById("authToken");
+const sendBodySelect = document.getElementById("sendBodySelect");
+const bodyJson = document.getElementById("bodyJson");
 const statusBox = document.getElementById("status");
 const reportBox = document.getElementById("report");
 
@@ -189,39 +323,93 @@ function cargarProyectos(){
     projectSelect.appendChild(option);
   });
 
-  actualizarWebhook();
+  projectSelect.value = "0";
+  actualizarFormulario();
 }
 
-function actualizarWebhook(){
-  const project = PROJECTS[projectSelect.value];
-  webhookUrl.value = project.webhook;
+function actualizarFormulario(){
+  const project = PROJECTS[Number(projectSelect.value)];
+
+  requestType.value = project.type || "webhook";
+  methodSelect.value = project.method || "POST";
+  endpointUrl.value = project.endpoint || "";
+  bodyJson.value = JSON.stringify(project.body || {}, null, 2);
+
+  setStatus(`Listo para consultar: ${project.name}`, "");
 }
 
-projectSelect.addEventListener("change", actualizarWebhook);
+function setStatus(message, type){
+  statusBox.textContent = message;
+  statusBox.className = "status";
+
+  if(type === "ok") statusBox.classList.add("ok");
+  if(type === "error") statusBox.classList.add("error");
+}
+
+function debeEnviarBody(method){
+  if(sendBodySelect.value === "yes") return true;
+  if(sendBodySelect.value === "no") return false;
+
+  return ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+}
+
+function obtenerMensajeDesdeRespuesta(data){
+  if(Array.isArray(data)){
+    const first = data[0] || {};
+    return first.mensaje || first.message || first.reporte || JSON.stringify(data, null, 2);
+  }
+
+  if(data && typeof data === "object"){
+    return data.mensaje || data.message || data.reporte || data.response || JSON.stringify(data, null, 2);
+  }
+
+  return String(data ?? "");
+}
 
 async function consultarReporte(){
-  const project = PROJECTS[projectSelect.value];
+  const url = endpointUrl.value.trim();
+  const method = methodSelect.value;
+  const token = authToken.value.trim();
 
-  statusBox.textContent = "Consultando reporte...";
+  if(!url){
+    setStatus("Debes colocar el link del webhook o API.", "error");
+    return;
+  }
+
+  setStatus(`Consultando ${requestType.value.toUpperCase()} por método ${method}...`, "");
   reportBox.textContent = "Consultando...";
 
-  try{
-    const response = await fetch(project.webhook, {
-      method: "POST"
-    });
+  const headers = {};
+  const options = { method, headers };
 
+  if(token){
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  if(debeEnviarBody(method)){
+    const rawBody = bodyJson.value.trim();
+
+    if(rawBody){
+      try{
+        const parsedBody = JSON.parse(rawBody);
+        headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(parsedBody);
+      }catch(error){
+        setStatus("El Body JSON no es válido. Revisa comas, llaves y comillas.", "error");
+        reportBox.textContent = "Error JSON: " + error.message;
+        return;
+      }
+    }
+  }
+
+  try{
+    const response = await fetch(url, options);
     const contentType = response.headers.get("content-type") || "";
     let mensaje = "";
 
     if(contentType.includes("application/json")){
       const data = await response.json();
-
-      if(Array.isArray(data)){
-        mensaje = data[0]?.mensaje || data[0]?.message || JSON.stringify(data, null, 2);
-      }else{
-        mensaje = data.mensaje || data.message || JSON.stringify(data, null, 2);
-      }
-
+      mensaje = obtenerMensajeDesdeRespuesta(data);
     }else{
       mensaje = await response.text();
     }
@@ -230,30 +418,42 @@ async function consultarReporte(){
       .replaceAll("\\n", "\n")
       .replaceAll("\\t", "\t");
 
-    reportBox.textContent = mensaje;
-    statusBox.textContent = "Reporte recibido correctamente.";
+    reportBox.textContent = mensaje || "Respuesta vacía.";
+
+    if(response.ok){
+      setStatus(`Reporte recibido correctamente. HTTP ${response.status}`, "ok");
+    }else{
+      setStatus(`La solicitud respondió con error HTTP ${response.status}.`, "error");
+    }
 
   }catch(error){
-    statusBox.textContent = "Error al consultar el webhook.";
+    setStatus("Error al consultar el webhook/API.", "error");
     reportBox.textContent = "Error: " + error.message;
   }
+}
+
+function limpiarRespuesta(){
+  reportBox.textContent = "Sin datos todavía.";
+  setStatus("Respuesta limpiada. Puedes consultar nuevamente.", "");
 }
 
 async function copiarReporte(){
   const texto = reportBox.textContent;
 
   if(!texto || texto === "Sin datos todavía."){
-    statusBox.textContent = "No hay reporte para copiar.";
+    setStatus("No hay reporte para copiar.", "error");
     return;
   }
 
   try{
     await navigator.clipboard.writeText(texto);
-    statusBox.textContent = "Reporte copiado. Ya puedes pegarlo en WhatsApp.";
+    setStatus("Reporte copiado. Ya puedes pegarlo en WhatsApp.", "ok");
   }catch(error){
-    statusBox.textContent = "No se pudo copiar automáticamente. Selecciona el texto manualmente.";
+    setStatus("No se pudo copiar automáticamente. Selecciona el texto manualmente.", "error");
   }
 }
+
+projectSelect.addEventListener("change", actualizarFormulario);
 
 cargarProyectos();
 </script>
